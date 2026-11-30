@@ -398,6 +398,14 @@ where
                         // println!("word({:?}, {:?})", letter as char, rv);
                         break Ok(GCode::Word(letter.into(), rv));
                     }
+                    // GRBL system commands (`$`, `$$`, `$I`, `$H`, `$X`, `$120=...`): `$` is a word
+                    // whose value may follow (`$120`). With `optional-value`, a letter after it
+                    // (`$I`) is the next word, without value
+                    #[cfg(feature = "parse-grbl-commands")]
+                    b'$' => {
+                        let rv = try_await!(parse_word_value(&mut self.input));
+                        break Ok(GCode::Word('$', rv));
+                    }
                     b'\r' | b'\n' => {
                         break Ok(self.end_line(b));
                     }

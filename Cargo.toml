@@ -4,7 +4,7 @@
 # library keeps its `async_gcode` name: depend on it as
 # `async-gcode = { package = "printhor-async-gcode", version = "0.4.0" }`
 name = "printhor-async-gcode"
-version = "0.4.0"
+version = "0.5.0"
 authors = ["Wilfried Chauveau <wilfried.chauveau@ithinuel.me>", "Carlos Barrales Ruiz <cbruiz@gmail.com>"]
 description = "An async gcode parser for no_std targets (Printhor fork of async-gcode)."
 keywords = ["async", "await", "gcode"]
@@ -23,6 +23,7 @@ std = ["float-f64"]
 parse-comments = []
 parse-trailing-comment = []
 parse-checksum = []
+parse-grbl-commands = []
 parse-parameters = ["dep:either"]
 parse-expressions = ["dep:either"]
 optional-value = []

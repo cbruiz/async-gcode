@@ -248,6 +248,43 @@ fn line_number_may_not_have_a_value() {
 }
 
 #[test]
+#[cfg(all(feature = "parse-grbl-commands", feature = "optional-value"))]
+fn grbl_system_commands_are_words() {
+    // `$I`: the `$` word and the `I` word, both without value
+    assert_eq!(
+        block_on("$I\n".bytes()),
+        &[
+            Ok(GCode::Word('$', RealValue::None)),
+            Ok(GCode::Word('i', RealValue::None)),
+            Ok(GCode::Execute)
+        ]
+    );
+    // `$$` (two words), and a number after `$` is its value
+    assert_eq!(
+        block_on("$$\n".bytes()),
+        &[
+            Ok(GCode::Word('$', RealValue::None)),
+            Ok(GCode::Word('$', RealValue::None)),
+            Ok(GCode::Execute)
+        ]
+    );
+    assert_eq!(
+        block_on("$120\n".bytes()),
+        &[Ok(GCode::Word('$', num(120, 0))), Ok(GCode::Execute)]
+    );
+}
+
+#[test]
+#[cfg(not(feature = "parse-grbl-commands"))]
+fn grbl_system_commands_are_unexpected_without_the_feature() {
+    // The rest of the line is skipped
+    assert_eq!(
+        block_on("$I\n".bytes()),
+        &[Err(Error::UnexpectedByte(b'$')), Ok(GCode::Execute)]
+    );
+}
+
+#[test]
 fn comments_may_contain_utf8_characters() {
     let msg = "accélération = δv/δt";
     let input = format!("({})", msg).into_bytes().into_iter();

@@ -15,6 +15,9 @@ in RAM.
 - `parse-comments` : enables the parser to return `GCode::Comment(String)`; requires an allocator.
 - `parse-trailing-comment`: allows line to end with a `; comment`.
 - `parse-checksum` : Enables the use of xorsum.
+- `parse-grbl-commands` : accepts the GRBL system commands (`$`, `$$`, `$I`, `$H`...): `$` is
+  returned as `GCode::Word('$', value)`. With `optional-value`, a letter after it is the next word
+  (`$I` is `Word('$', None)` then `Word('i', None)`).
 - `parse-parameters` : Enables the use of `#` parameters ; requires an allocator.
   If `string-value` is enabled then parameters may use string index.
   If `optional-value` is enabled then parameters value may be omitted but **NOT** the indices.
