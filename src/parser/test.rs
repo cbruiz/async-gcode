@@ -275,6 +275,88 @@ fn grbl_system_commands_are_words() {
 }
 
 #[test]
+#[cfg(all(feature = "parse-grbl-commands", feature = "optional-value"))]
+fn grbl_assignments_offsets_and_jogs_are_words() {
+    // `$120=500.5`: the setting and the value assigned
+    assert_eq!(
+        block_on("$120=500.5\n".bytes()),
+        &[
+            Ok(GCode::Word('$', num(120, 0))),
+            Ok(GCode::Word('=', num(5005, 1))),
+            Ok(GCode::Execute)
+        ]
+    );
+    // `$#`: the offsets
+    assert_eq!(
+        block_on("$#\n".bytes()),
+        &[
+            Ok(GCode::Word('$', RealValue::None)),
+            Ok(GCode::Word('#', RealValue::None)),
+            Ok(GCode::Execute)
+        ]
+    );
+    // `$J=<move>`: `=` without value, then the words of the move
+    assert_eq!(
+        block_on("$J=G21G91X-10F600\n".bytes()),
+        &[
+            Ok(GCode::Word('$', RealValue::None)),
+            Ok(GCode::Word('j', RealValue::None)),
+            Ok(GCode::Word('=', RealValue::None)),
+            Ok(GCode::Word('g', num(21, 0))),
+            Ok(GCode::Word('g', num(91, 0))),
+            Ok(GCode::Word('x', num(-10, 0))),
+            Ok(GCode::Word('f', num(600, 0))),
+            Ok(GCode::Execute)
+        ]
+    );
+    // Only in a GRBL system command: elsewhere `=` is not G-code (the rest of the line is
+    // skipped), and the next `$` line is again a system command
+    assert_eq!(
+        block_on("G1 X=10\n$1=25\n".bytes()),
+        &[
+            Ok(GCode::Word('g', num(1, 0))),
+            Ok(GCode::Word('x', RealValue::None)),
+            Err(Error::UnexpectedByte(b'=')),
+            Ok(GCode::Execute),
+            Ok(GCode::Word('$', num(1, 0))),
+            Ok(GCode::Word('=', num(25, 0))),
+            Ok(GCode::Execute)
+        ]
+    );
+}
+
+#[test]
+#[cfg(feature = "parse-grbl-commands")]
+fn grbl_real_time_commands_are_out_of_the_lines() {
+    // Between the lines: at once (Universal G-code Sender's toggle spindle, 0x9E)
+    assert_eq!(
+        block_on(b"\x9e!~\x18G0\n".iter().copied()),
+        &[
+            Ok(GCode::RealTimeCommand(0x9e)),
+            Ok(GCode::RealTimeCommand(b'!')),
+            Ok(GCode::RealTimeCommand(b'~')),
+            Ok(GCode::RealTimeCommand(0x18)),
+            Ok(GCode::Word('g', num(0, 0))),
+            Ok(GCode::Execute)
+        ]
+    );
+    // Between the words of a line: out of it, once it ends, in their order
+    assert_eq!(
+        block_on(b"G0 \xa0X1 ?\xa1\nG1\n".iter().copied()),
+        &[
+            Ok(GCode::Word('g', num(0, 0))),
+            Ok(GCode::Word('x', num(1, 0))),
+            Ok(GCode::Execute),
+            Ok(GCode::RealTimeCommand(0xa0)),
+            Ok(GCode::StatusCommand),
+            Ok(GCode::RealTimeCommand(0xa1)),
+            Ok(GCode::Word('g', num(1, 0))),
+            Ok(GCode::Execute)
+        ]
+    );
+}
+
+#[test]
 #[cfg(not(feature = "parse-grbl-commands"))]
 fn grbl_system_commands_are_unexpected_without_the_feature() {
     // The rest of the line is skipped

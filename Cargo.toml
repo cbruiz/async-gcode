@@ -2,9 +2,9 @@
 # Fork of `async-gcode` (https://github.com/ithinuel/async-gcode) maintained for Printhor. It is
 # published under its own name, as `async-gcode` on crates.io belongs to the upstream project. The
 # library keeps its `async_gcode` name: depend on it as
-# `async-gcode = { package = "printhor-async-gcode", version = "0.4.0" }`
+# `async-gcode = { package = "printhor-async-gcode", version = "0.6.0" }`
 name = "printhor-async-gcode"
-version = "0.5.0"
+version = "0.6.0"
 authors = ["Wilfried Chauveau <wilfried.chauveau@ithinuel.me>", "Carlos Barrales Ruiz <cbruiz@gmail.com>"]
 description = "An async gcode parser for no_std targets (Printhor fork of async-gcode)."
 keywords = ["async", "await", "gcode"]

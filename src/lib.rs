@@ -205,6 +205,12 @@ pub const MAX_EXPRESSION_ITEMS: usize = 64;
 #[derive(Debug, PartialEq, Clone)]
 pub enum GCode {
     StatusCommand,
+    /// A GRBL real-time command (`parse-grbl-commands`): a byte that acts at once, out of the
+    /// lines: `!` (feed hold), `~` (cycle start), Ctrl-X (`0x18`, soft reset) and the extended set
+    /// from `0x80` (safety door, jog cancel, overrides, toggles). The status query `?` is
+    /// [GCode::StatusCommand]
+    #[cfg(feature = "parse-grbl-commands")]
+    RealTimeCommand(u8),
     BlockDelete,
     LineNumber(Option<u32>),
     #[cfg(feature = "parse-comments")]

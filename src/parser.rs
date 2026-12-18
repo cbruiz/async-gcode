@@ -179,6 +179,27 @@ where
     line_count: u32,
     /// The last line ended with a `\r`: a `\n` right after it is part of the same end of line.
     after_cr: bool,
+    /// The line is a GRBL system command (it began with `$`): `=` and `#` are words in it
+    #[cfg(feature = "parse-grbl-commands")]
+    grbl_line: bool,
+    /// The GRBL real-time commands (or `?`) found between the words of a line, in their order
+    /// (the first [MAX_REAL_TIME_IN_LINE]): returned once the line ends (GRBL takes them out of the
+    /// line)
+    #[cfg(feature = "parse-grbl-commands")]
+    real_time: [u8; MAX_REAL_TIME_IN_LINE],
+    #[cfg(feature = "parse-grbl-commands")]
+    real_time_len: u8,
+}
+
+/// The GRBL real-time commands kept within a line (see `Parser::real_time`): the next ones in the
+/// same line are dropped
+#[cfg(feature = "parse-grbl-commands")]
+const MAX_REAL_TIME_IN_LINE: usize = 4;
+
+/// Whether a byte is a GRBL real-time command but the status query (`?`): never part of a line
+#[cfg(feature = "parse-grbl-commands")]
+const fn is_real_time(b: u8) -> bool {
+    matches!(b, b'!' | b'~' | 0x18) || b >= 0x80
 }
 
 impl<S, E> Parser<S, E>
@@ -195,6 +216,12 @@ where
             state: AsyncParserState::Start(true),
             line_count: 0,
             after_cr: false,
+            #[cfg(feature = "parse-grbl-commands")]
+            grbl_line: false,
+            #[cfg(feature = "parse-grbl-commands")]
+            real_time: [0; MAX_REAL_TIME_IN_LINE],
+            #[cfg(feature = "parse-grbl-commands")]
+            real_time_len: 0,
         }
     }
 
@@ -204,6 +231,11 @@ where
         #[cfg(not(feature = "future-stream"))]
         self.input.recovery_check().await;
         self.state = AsyncParserState::Start(true);
+        #[cfg(feature = "parse-grbl-commands")]
+        {
+            self.grbl_line = false;
+            self.real_time_len = 0;
+        }
     }
 
     pub fn get_state(&self) -> AsyncParserState {
@@ -232,6 +264,10 @@ where
     /// Ends the current line, whose end of line byte (`\r` or `\n`) has just been read.
     fn end_line(&mut self, eol: u8) -> GCode {
         self.state = AsyncParserState::Start(true);
+        #[cfg(feature = "parse-grbl-commands")]
+        {
+            self.grbl_line = false;
+        }
         #[cfg(feature = "parse-checksum")]
         self.input.reset_sum(0);
         self.after_cr = eol == b'\r';
@@ -298,6 +334,17 @@ where
     }
 
     pub async fn next(&mut self) -> Option<Result<GCode, E>> {
+        // The real-time commands found in the line that ended, in their order
+        #[cfg(feature = "parse-grbl-commands")]
+        if matches!(self.state, AsyncParserState::Start(_)) && self.real_time_len > 0 {
+            let b = self.real_time[0];
+            self.real_time.copy_within(1.., 0);
+            self.real_time_len = self.real_time_len.saturating_sub(1);
+            return Some(Ok(match b {
+                b'?' => GCode::StatusCommand,
+                b => GCode::RealTimeCommand(b),
+            }));
+        }
         // A byte that a state hands over to the next state of this same call. Equivalent to
         // pushing it back to the input, without going through the input again.
         let mut handed_over: Option<u8> = None;
@@ -328,7 +375,16 @@ where
             match self.state {
                 AsyncParserState::Start(ref mut first_byte) => match b {
                     b'?' => {
+                        // Not part of the next line (nor of its checksum)
+                        #[cfg(feature = "parse-checksum")]
+                        self.input.reset_sum(0);
                         break Ok(GCode::StatusCommand);
+                    }
+                    #[cfg(feature = "parse-grbl-commands")]
+                    b if is_real_time(b) => {
+                        #[cfg(feature = "parse-checksum")]
+                        self.input.reset_sum(0);
+                        break Ok(GCode::RealTimeCommand(b));
                     }
                     b'\r' | b'\n' => {
                         break Ok(self.end_line(b));
@@ -393,6 +449,20 @@ where
                 },
                 AsyncParserState::Segment => match b.to_ascii_lowercase() {
                     b' ' => {}
+                    // A real-time command between the words: out of the line (nor of its
+                    // checksum), returned once it ends
+                    #[cfg(feature = "parse-grbl-commands")]
+                    b if b == b'?' || is_real_time(b) => {
+                        #[cfg(feature = "parse-checksum")]
+                        {
+                            let sum = self.input.sum();
+                            self.input.reset_sum(sum ^ b);
+                        }
+                        if let Some(slot) = self.real_time.get_mut(usize::from(self.real_time_len)) {
+                            *slot = b;
+                            self.real_time_len = self.real_time_len.saturating_add(1);
+                        }
+                    }
                     letter @ b'a'..=b'z' => {
                         let rv = try_await!(parse_word_value(&mut self.input));
                         // println!("word({:?}, {:?})", letter as char, rv);
@@ -403,8 +473,18 @@ where
                     // (`$I`) is the next word, without value
                     #[cfg(feature = "parse-grbl-commands")]
                     b'$' => {
+                        self.grbl_line = true;
                         let rv = try_await!(parse_word_value(&mut self.input));
                         break Ok(GCode::Word('$', rv));
+                    }
+                    // In a GRBL system command, `=` is a word whose value is the one assigned
+                    // (`$120=500`: `$` 120, `=` 500), or none when words follow (`$J=G91X10F600`:
+                    // `$`, `J`, `=`, `G` 91...), and `#` is a word (`$#`, the offsets). Elsewhere
+                    // they are not G-code (a parameter with `parse-parameters`)
+                    #[cfg(feature = "parse-grbl-commands")]
+                    sign @ (b'=' | b'#') if self.grbl_line => {
+                        let rv = try_await!(parse_word_value(&mut self.input));
+                        break Ok(GCode::Word(sign.into(), rv));
                     }
                     b'\r' | b'\n' => {
                         break Ok(self.end_line(b));
